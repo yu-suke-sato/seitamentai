@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>オイラーの多面体定理 実験室</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: "Helvetica Neue", Arial, sans-serif; background-color: #f0f2f5; }
+        
+        #ui-container {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            width: 280px;
+            user-select: none;
+        }
+
+        h1 { font-size: 18px; margin: 0 0 15px 0; color: #333; text-align: center; }
+
+        .control-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; color: #555; }
+        
+        select { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid #ccc; font-size: 14px; }
+
+        .mode-selector { display: flex; gap: 5px; margin-bottom: 15px; }
+        .mode-btn {
+            flex: 1;
+            padding: 8px 0;
+            border: 1px solid #ccc;
+            background: #fff;
+            cursor: pointer;
+            border-radius: 6px;
+            font-size: 12px;
+            text-align: center;
+            transition: all 0.2s;
+        }
+        .mode-btn.active {
+            color: white;
+            border-color: transparent;
+            font-weight: bold;
+        }
+        .mode-btn[data-mode="vertex"].active { background-color: #e74c3c; } 
+        .mode-btn[data-mode="edge"].active { background-color: #2ecc71; }   
+        .mode-btn[data-mode="face"].active { background-color: #3498db; }   
+
+        .counter-row { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 15px; }
+        .counter-val { font-weight: bold; }
+        #val-v { color: #e74c3c; }
+        #val-e { color: #2ecc71; }
+        #val-f { color: #3498db; }
+
+        .formula-box {
+            margin-top: 15px;
+            padding: 10px;
+            background: #eee;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            display: none;
+        }
+        .result-match { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+
+        .toggle-container {
+            margin-top: 15px;
+            padding-top: 10px;
+            border-top: 1px solid #eee;
+        }
+        .toggle-label {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+            font-weight: normal;
+            font-size: 14px;
+        }
+        .toggle-label input { margin-right: 8px; }
+
+        button#reset-btn {
+            width: 100%;
+            padding: 10px;
+            background-color: #666;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        button#reset-btn:hover { background-color: #555; }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            color: #666;
+            font-size: 12px;
+            background: rgba(255,255,255,0.8);
+            padding: 10px;
+            border-radius: 8px;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="ui-container">
+        <h1>オイラーの多面体定理</h1>
+        
+        <div class="control-group">
+            <label>多面体を選択</label>
+            <select id="shape-select">
+                <option value="tetra">正四面体 (Tetrahedron)</option>
+                <option value="cube" selected>正六面体 (Cube)</option>
+                <option value="octa">正八面体 (Octahedron)</option>
+                <option value="dodeca">正十二面体 (Dodecahedron)</option>
+                <option value="icosa">正二十面体 (Icosahedron)</option>
+            </select>
+        </div>
+
+        <label>数える対象を選択</label>
+        <div class="mode-selector">
+            <div class="mode-btn active" data-mode="vertex">頂点 (V)</div>
+            <div class="mode-btn" data-mode="edge">辺 (E)</div>
+            <div class="mode-btn" data-mode="face">面 (F)</div>
+        </div>
+
+        <div class="counter-row">
+            <span>頂点の数 (V):</span>
+            <span id="val-v" class="counter-val">0</span>
+        </div>
+        <div class="counter-row">
+            <span>辺の数 (E):</span>
+            <span id="val-e" class="counter-val">0</span>
+        </div>
+        <div class="counter-row">
+            <span>面の数 (F):</span>
+            <span id="val-f" class="counter-val">0</span>
+        </div>
+
+        <div class="toggle-container">
+            <label class="toggle-label">
+                <input type="checkbox" id="toggle-formula"> 結果の式を表示
+            </label>
+        </div>
+
+        <div id="formula-display" class="formula-box">
+            V - E + F = 2
+        </div>
+
+        <button id="reset-btn">この多面体をリセット</button>
+    </div>
+
+    <div id="instructions">
+        面はカウント済みです。頂点と辺を数えましょう。<br>
+        マウス左クリック: カウント / 右ドラッグ: 回転
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        let scene, camera, renderer, controls;
+        let raycaster, mouse;
+        let polyGroup; 
+        
+        // 現在の多面体の種類
+        let currentShapeType = 'cube';
+        let currentMode = 'vertex';
+
+        // 状態保存用オブジェクト
+        // { 'cube': { initialized: true, counts: {...}, clickedIndices: { vertex: [t,f..], ... } }, ... }
+        const polyhedronStates = {};
+
+        const COLORS = {
+            base: 0xdddddd,
+            vertexSelected: 0xe74c3c,
+            edgeSelected: 0x2ecc71,  
+            faceSelected: 0x3498db   
+        };
+
+        const shapeSelect = document.getElementById('shape-select');
+        const modeBtns = document.querySelectorAll('.mode-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const formulaToggle = document.getElementById('toggle-formula');
+        const formulaDisplay = document.getElementById('formula-display');
+
+        init();
+        animate();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xf0f2f5);
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(4, 4, 4);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(5, 10, 7);
+            scene.add(dirLight);
+
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('pointerdown', onPointerDown);
+
+            setupUI();
+            
+            // 初期表示
+            currentShapeType = shapeSelect.value;
+            createPolyhedron(currentShapeType);
+        }
+
+        // 状態オブジェクトの初期化（まだ存在しない場合）
+        function ensureStateExists(type) {
+            if (!polyhedronStates[type]) {
+                polyhedronStates[type] = {
+                    initialized: false, // 初回生成フラグ（面を自動カウントするため）
+                    counts: { vertex: 0, edge: 0, face: 0 },
+                    // 各パーツがクリックされたかを記録するフラグ配列（インデックス対応）
+                    clicked: {
+                        vertex: {},
+                        edge: {},
+                        face: {}
+                    }
+                };
+            }
+        }
+
+        function createPolyhedron(type) {
+            if (polyGroup) scene.remove(polyGroup);
+            polyGroup = new THREE.Group();
+            scene.add(polyGroup);
+            
+            currentShapeType = type;
+            ensureStateExists(type);
+
+            const state = polyhedronStates[type];
+
+            let geometry;
+            let scale = 1.5;
+
+            switch(type) {
+                case 'tetra': geometry = new THREE.TetrahedronGeometry(scale); break;
+                case 'cube': geometry = new THREE.BoxGeometry(scale, scale, scale); break;
+                case 'octa': geometry = new THREE.OctahedronGeometry(scale); break;
+                case 'dodeca': geometry = new THREE.DodecahedronGeometry(scale); break;
+                case 'icosa': geometry = new THREE.IcosahedronGeometry(scale); break;
+            }
+
+            // 1. 面 (Faces)
+            createSeparateFaceMeshes(geometry, polyGroup, type);
+
+            // 2. 辺 (Edges)
+            const edgesGeom = new THREE.EdgesGeometry(geometry);
+            const edgePositions = edgesGeom.attributes.position.array;
+            let edgeIndex = 0;
+            for (let i = 0; i < edgePositions.length; i += 6) {
+                const start = new THREE.Vector3(edgePositions[i], edgePositions[i+1], edgePositions[i+2]);
+                const end = new THREE.Vector3(edgePositions[i+3], edgePositions[i+4], edgePositions[i+5]);
+                const edgeMesh = createCylinderEdge(start, end, 0.08);
+                
+                // インデックスを付与
+                edgeMesh.userData = { type: 'edge', index: edgeIndex, counted: false };
+                
+                // 保存された状態があれば復元
+                if (state.clicked.edge[edgeIndex]) {
+                    edgeMesh.userData.counted = true;
+                    edgeMesh.material.color.setHex(COLORS.edgeSelected);
+                }
+
+                polyGroup.add(edgeMesh);
+                edgeIndex++;
+            }
+
+            // 3. 頂点 (Vertices)
+            const positions = geometry.attributes.position.array;
+            const uniquePositions = [];
+            const threshold = 0.01;
+            for(let i=0; i<positions.length; i+=3) {
+                const v = new THREE.Vector3(positions[i], positions[i+1], positions[i+2]);
+                let exists = false;
+                for(let u of uniquePositions) {
+                    if(u.distanceTo(v) < threshold) exists = true;
+                }
+                if(!exists) uniquePositions.push(v);
+            }
+
+            uniquePositions.forEach((pos, index) => {
+                const sphereGeom = new THREE.SphereGeometry(0.15, 16, 16);
+                const baseColor = (state.clicked.vertex[index]) ? COLORS.vertexSelected : 0xdddddd;
+                const sphereMat = new THREE.MeshLambertMaterial({ color: baseColor });
+                
+                const vertexMesh = new THREE.Mesh(sphereGeom, sphereMat);
+                vertexMesh.position.copy(pos);
+                
+                // インデックス付与と状態復元
+                vertexMesh.userData = { type: 'vertex', index: index, counted: !!state.clicked.vertex[index] };
+                
+                polyGroup.add(vertexMesh);
+            });
+
+            // 初回表示時のみ、面をカウント完了にするフラグ更新
+            if (!state.initialized) {
+                state.initialized = true;
+                // 面はMesh生成関数内でカウント処理済みだが、念のためUI更新
+            }
+            
+            updateUI();
+        }
+
+        function createSeparateFaceMeshes(baseGeometry, group, type) {
+            const geom = baseGeometry.clone().toNonIndexed();
+            geom.computeVertexNormals();
+            
+            const pos = geom.attributes.position;
+            const norm = geom.attributes.normal;
+            
+            const faces = []; 
+            for(let i = 0; i < pos.count; i += 3) {
+                const n = new THREE.Vector3(norm.getX(i), norm.getY(i), norm.getZ(i));
+                let targetFace = null;
+                for(const f of faces) {
+                    if (n.dot(f.normal) > 0.99) {
+                        targetFace = f;
+                        break;
+                    }
+                }
+                const triVerts = [
+                    pos.getX(i), pos.getY(i), pos.getZ(i),
+                    pos.getX(i+1), pos.getY(i+1), pos.getZ(i+1),
+                    pos.getX(i+2), pos.getY(i+2), pos.getZ(i+2)
+                ];
+                if (targetFace) {
+                    targetFace.vertices.push(...triVerts);
+                } else {
+                    faces.push({ normal: n, vertices: [...triVerts] });
+                }
+            }
+
+            const state = polyhedronStates[type];
+
+            faces.forEach((f, index) => {
+                const vertices = new Float32Array(f.vertices);
+                const faceGeom = new THREE.BufferGeometry();
+                faceGeom.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+                faceGeom.computeVertexNormals();
+
+                // 状態判定：初回(initialized=false)なら強制カウント、そうでなければ保存状態を参照
+                let isCounted = false;
+                if (!state.initialized) {
+                    // 初回：自動的にカウント済みにする
+                    isCounted = true;
+                    // 保存データにも書き込む
+                    state.clicked.face[index] = true;
+                    state.counts.face++; 
+                } else {
+                    // 2回目以降：保存データを参照
+                    isCounted = !!state.clicked.face[index];
+                }
+
+                const color = isCounted ? COLORS.faceSelected : 0xffffff;
+
+                const mat = new THREE.MeshLambertMaterial({ 
+                    color: color,
+                    polygonOffset: true,
+                    polygonOffsetFactor: 1, 
+                    polygonOffsetUnits: 1
+                });
+
+                const mesh = new THREE.Mesh(faceGeom, mat);
+                mesh.userData = { type: 'face', index: index, counted: isCounted };
+                group.add(mesh);
+            });
+        }
+
+        function createCylinderEdge(point1, point2, thickness) {
+            const direction = new THREE.Vector3().subVectors(point2, point1);
+            const arrow = new THREE.ArrowHelper(direction.clone().normalize(), point1);
+            const edgeGeom = new THREE.CylinderGeometry(thickness, thickness, direction.length(), 8, 1);
+            const edgeMat = new THREE.MeshLambertMaterial({ color: 0xbbbbbb });
+            const edge = new THREE.Mesh(edgeGeom, edgeMat);
+            edge.rotation.copy(arrow.rotation.clone());
+            edge.position.copy(new THREE.Vector3().addVectors(point1, point2).multiplyScalar(0.5));
+            return edge;
+        }
+
+        function setupUI() {
+            shapeSelect.addEventListener('change', (e) => {
+                createPolyhedron(e.target.value);
+            });
+            
+            modeBtns.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    modeBtns.forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentMode = btn.dataset.mode;
+                });
+            });
+
+            // リセット：現在の形状のデータを消去して再描画
+            resetBtn.addEventListener('click', () => {
+                // 状態をクリア
+                polyhedronStates[currentShapeType] = null;
+                // 再生成（これによりensureStateExistsが走り初期化される）
+                createPolyhedron(currentShapeType);
+            });
+
+            formulaToggle.addEventListener('change', (e) => {
+                if (e.target.checked) {
+                    formulaDisplay.style.display = 'block';
+                } else {
+                    formulaDisplay.style.display = 'none';
+                }
+            });
+        }
+
+        function onPointerDown(event) {
+            if(event.target.closest('#ui-container')) return;
+
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+
+            const intersects = raycaster.intersectObjects(polyGroup.children);
+            const hit = intersects.find(obj => obj.object.userData.type === currentMode);
+
+            if (hit) {
+                const obj = hit.object;
+                if (!obj.userData.counted) {
+                    // Meshの状態更新
+                    obj.userData.counted = true;
+                    
+                    let targetColor;
+                    if(currentMode === 'vertex') targetColor = COLORS.vertexSelected;
+                    if(currentMode === 'edge') targetColor = COLORS.edgeSelected;
+                    if(currentMode === 'face') targetColor = COLORS.faceSelected;
+                    
+                    obj.material.color.setHex(targetColor);
+
+                    // グローバル状態への保存
+                    const state = polyhedronStates[currentShapeType];
+                    state.counts[currentMode]++;
+                    state.clicked[currentMode][obj.userData.index] = true;
+
+                    updateUI();
+                }
+            }
+        }
+
+        function updateUI() {
+            // 現在のステートから表示
+            const state = polyhedronStates[currentShapeType];
+            if (!state) return;
+
+            document.getElementById('val-v').textContent = state.counts.vertex;
+            document.getElementById('val-e').textContent = state.counts.edge;
+            document.getElementById('val-f').textContent = state.counts.face;
+
+            const calc = state.counts.vertex - state.counts.edge + state.counts.face;
+            const displayEl = document.getElementById('formula-display');
+            displayEl.textContent = `V(${state.counts.vertex}) - E(${state.counts.edge}) + F(${state.counts.face}) = ${calc}`;
+            
+            if (calc === 2) {
+                displayEl.classList.add('result-match');
+                displayEl.textContent += "  (成立！)";
+            } else {
+                displayEl.classList.remove('result-match');
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
